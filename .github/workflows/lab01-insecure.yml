@@ -1,0 +1,50 @@
+name: Lab 01 - Insecure Client Secret Baseline
+
+on:
+  workflow_dispatch:
+
+jobs:
+  retrieve-secret:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Request access token from Entra ID
+        id: get-token
+        run: |
+          RESPONSE=$(curl --silent --fail \
+            --request POST \
+            --url "https://login.microsoftonline.com/${{ secrets.AZURE_TENANT_ID }}/oauth2/v2.0/token" \
+            --header "Content-Type: application/x-www-form-urlencoded" \
+            --data-urlencode "grant_type=client_credentials" \
+            --data-urlencode "client_id=${{ secrets.AZURE_CLIENT_ID }}" \
+            --data-urlencode "client_secret=${{ secrets.AZURE_CLIENT_SECRET }}" \
+            --data-urlencode "scope=https://vault.azure.net/.default")
+
+          ACCESS_TOKEN=$(echo "$RESPONSE" | jq -r '.access_token')
+
+          if [ -z "$ACCESS_TOKEN" ] || [ "$ACCESS_TOKEN" = "null" ]; then
+            echo "ERROR: Failed to obtain access token"
+            echo "$RESPONSE" | jq .
+            exit 1
+          fi
+
+          # Store the token as a masked step output so it does not appear in logs
+          echo "access_token=$ACCESS_TOKEN" >> $GITHUB_OUTPUT
+
+      - name: Retrieve secret from Key Vault using access token
+        run: |
+          RESPONSE=$(curl --silent --fail \
+            --request GET \
+            --url "https://isvlabs-kv.vault.azure.net/secrets/lab01-test-secret?api-version=7.4" \
+            --header "Authorization: Bearer ${{ steps.get-token.outputs.access_token }}")
+
+          SECRET_VALUE=$(echo "$RESPONSE" | jq -r '.value')
+
+          if [ -z "$SECRET_VALUE" ] || [ "$SECRET_VALUE" = "null" ]; then
+            echo "ERROR: Failed to retrieve secret"
+            echo "$RESPONSE" | jq .
+            exit 1
+          fi
+
+          echo "Secret retrieved successfully. Value is present but will not be printed."
+          echo "Secret length: ${#SECRET_VALUE} characters"
