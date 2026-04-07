@@ -1,0 +1,41 @@
+name: Lab 01 - Secure Workload Identity Federation
+
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write   # Required to request the OIDC JWT from GitHub
+  contents: read    # Required to check out code (if needed)
+
+jobs:
+  retrieve-secret:
+    runs-on: ubuntu-latest
+    environment: production   # This must match the subject claim in the federated credential
+
+    steps:
+      - name: Log in to Azure using OIDC (no secret)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: "a14e9bf4-5366-412c-9504-3f6108da7132"
+
+      - name: Retrieve secret from Key Vault
+        run: |
+          SECRET_VALUE=$(az keyvault secret show \
+            --vault-name isvlabs-kv \
+            --name "lab01-test-secret" \
+            --query value \
+            --output tsv)
+
+          if [ -z "$SECRET_VALUE" ]; then
+            echo "ERROR: Secret value was empty"
+            exit 1
+          fi
+
+          echo "Secret retrieved successfully. Value is present but will not be printed."
+          echo "Secret length: ${#SECRET_VALUE} characters"
+
+      - name: Log out from Azure
+        if: always()
+        run: az logout
